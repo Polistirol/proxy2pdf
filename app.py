@@ -34,10 +34,11 @@ def show_result() -> None:
     cols[1].metric("Retro", stats["backs"])
     cols[2].metric("Pagine", stats["pages"])
     cols[3].metric("Non trovate", len(stats["missing"]))
-    if stats["missing"]:
-        st.warning("Non trovate: " + ", ".join(stats["missing"]))
-    if stats["skipped_lines"]:
-        st.warning("Righe non lette: " + " | ".join(stats["skipped_lines"]))
+    errors = stats.get("errors", [])
+    if errors:
+        st.warning("Errori specifiche:")
+        for err in errors:
+            st.write(f"- `{err['line']}` — {err['reason']}")
     st.write("Selezione versioni:", stats["whys"])
     st.download_button("Scarica PDF", data=result["pdf"], file_name=result["filename"], mime="application/pdf", key="download_pdf")
 
@@ -46,8 +47,22 @@ def clear_list() -> None:
     st.session_state["lista_text"] = ""
 
 
-with st.sidebar:
-    st.header("Impostazioni")
+label_col, trash_col = st.columns([10, 1])
+with label_col:
+    st.markdown("**Lista carte**")
+with trash_col:
+    st.button("🗑️", key="clear_list", help="Svuota tutta la lista", on_click=clear_list)
+
+lista = st.text_area(
+    "Lista carte",
+    key="lista_text",
+    height=320,
+    label_visibility="collapsed",
+    placeholder="1 Sol Ring\n2 Island\n1 Disciple of Freyalise // Garden of Freyalise\n1 Gaea's Cradle (USG) 321",
+)
+
+generate = st.button("Genera PDF", type="primary", disabled=not lista.strip())
+with st.expander("⚙️ Impostazioni", expanded=False):
     title = st.text_input("Titolo PDF", value="Lista Magic")
     lang_label = st.selectbox(
         "Lingua preferita",
@@ -70,24 +85,10 @@ with st.sidebar:
     gap_mm = st.number_input("Spazio tra carte (mm)", min_value=0.0, max_value=10.0, value=0.0, step=0.1, help="0 = bordi consecutivi; aumenta per aggiungere spazio bianco tra le carte.")
     st.caption("La cache locale riduce le chiamate a Scryfall fra un job e l’altro.")
 
-label_col, trash_col = st.columns([10, 1])
-with label_col:
-    st.markdown("**Lista carte**")
-with trash_col:
-    st.button("🗑️", key="clear_list", help="Svuota tutta la lista", on_click=clear_list)
-
-lista = st.text_area(
-    "Lista carte",
-    key="lista_text",
-    height=320,
-    label_visibility="collapsed",
-    placeholder="1 Sol Ring\n2 Island\n1 Disciple of Freyalise // Garden of Freyalise\n1 Gaea's Cradle (USG) 321",
-)
-
-if st.button("Genera PDF", type="primary", disabled=not lista.strip()):
-    entries, skipped = core.parse_list(lista)
+if generate:
+    entries, parse_errors = core.parse_list(lista)
     requested = sum(q for q, *_ in entries)
-    st.info(f"Righe lette: {len(entries)} voci, {requested} carte richieste, {len(skipped)} righe non valide.")
+    st.info(f"Righe lette: {len(entries)} voci, {requested} carte richieste, {len(parse_errors)} errori di formato.")
     progress = st.progress(0)
     status = st.empty()
 

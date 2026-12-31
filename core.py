@@ -30,12 +30,12 @@ def is_basic(name: str) -> bool:
 ListEntry = Tuple[int, str, str, str]
 
 
-def parse_list(text: str) -> Tuple[List[ListEntry], List[str]]:
-    """Ritorna (entries, skipped). Ogni entry e' (quantita, nome, set, numero)."""
+def parse_list(text: str) -> Tuple[List[ListEntry], List[dict]]:
+    """Ritorna (entries, errors). Ogni entry e' (quantita, nome, set, numero)."""
     entries: List[ListEntry] = []
-    skipped: List[str] = []
-    for line in text.splitlines():
-        line = line.strip()
+    errors: List[dict] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
         if not line:
             continue
         m = re.match(r"(\d+)x?\s+(.+?)\s+\((\w+)\)\s+(\S+)", line)
@@ -44,11 +44,14 @@ def parse_list(text: str) -> Tuple[List[ListEntry], List[str]]:
         else:
             m = re.match(r"(\d+)x?\s+(.+?)\s*$", line)
             if not m:
-                skipped.append(line)
+                if not re.match(r"\d", line):
+                    errors.append({"line": raw_line.strip(), "reason": "manca il numero davanti alla carta"})
+                else:
+                    errors.append({"line": raw_line.strip(), "reason": "formato non valido: usa '1 Nome Carta' o '1 Nome (SET) 123'"})
                 continue
             qty, name, st, num = int(m.group(1)), m.group(2), "", ""
         entries.append((qty, name, st, num))
-    return entries, skipped
+    return entries, errors
 
 
 class Scryfall:
@@ -358,7 +361,8 @@ def process_list(
     gap_mm: float = 0.0,
     progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> dict:
-    entries, skipped = parse_list(text)
+    entries, parse_errors = parse_list(text)
+    errors = list(parse_errors)
     uniq: List[Tuple[str, str, str]] = []
     seen = set()
     for qty, name, st, num in entries:
@@ -377,11 +381,16 @@ def process_list(
     for idx, (name, st, num) in enumerate(uniq, 1):
         if progress:
             progress(idx, total, name)
-        pref, en = resolve_card(name, st, num, scry, english_only, raw, lang, basic_edition)
-        meta_key = f"{name}|{st}|{num}|{lang}" + ("|en" if english_only or is_basic(name) else "")
         try:
+            pref, en = resolve_card(name, st, num, scry, english_only, raw, lang, basic_edition)
+            meta_key = f"{name}|{st}|{num}|{lang}" + ("|en" if english_only or is_basic(name) else "")
             chosen_lang, why, chosen = choose_version(name, pref, en, scry, meta_key, lang)
-        except RuntimeError:
+            imgs = [str(scry.download(u)) for u in chosen["faces"]]
+        except Exception as exc:
+            reason = str(exc) or "errore sconosciuto"
+            if "non trovata" in reason.lower():
+                reason = "non trovata su Scryfall"
+            errors.append({"line": name, "reason": reason})
             missing.append(name)
             continue
         out.append(
@@ -391,7 +400,7 @@ def process_list(
                 "lang": chosen_lang,
                 "why": why,
                 "got": f"{chosen['set']}/{chosen['num']}",
-                "imgs": [str(scry.download(u)) for u in chosen["faces"]],
+                "imgs": imgs,
             }
         )
     pdf_bytes = build_pdf(out, title, gap_mm)
@@ -402,7 +411,8 @@ def process_list(
         "backs": sum(1 for o in out if len(o["imgs"]) > 1),
         "pages": (total_images + 8) // 9,
         "missing": missing,
-        "skipped_lines": skipped,
+        "errors": errors,
+        "skipped_lines": [e["line"] for e in parse_errors],
         "whys": {},
     }
     for o in out:
