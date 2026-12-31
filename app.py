@@ -9,17 +9,17 @@ st.title("🃏 Card Sheet Builder")
 st.caption("Incolla una lista di carte Magic: il tool cerca le immagini su Scryfall e genera un PDF A4 3×3 pronto da stampare.")
 
 LANGUAGES = {
-    "Italiano (fallback EN)": "it",
-    "English": "en",
-    "Español": "es",
-    "Français": "fr",
-    "Deutsch": "de",
-    "Português": "pt",
-    "日本語": "ja",
-    "한국어": "ko",
-    "Русский": "ru",
-    "简体中文": "zhs",
-    "繁體中文": "zht",
+    "Italiano — fallback EN": "it",
+    "English — fallback EN": "en",
+    "Español — fallback EN": "es",
+    "Français — fallback EN": "fr",
+    "Deutsch — fallback EN": "de",
+    "Português — fallback EN": "pt",
+    "日本語 — fallback EN": "ja",
+    "한국어 — fallback EN": "ko",
+    "Русский — fallback EN": "ru",
+    "简体中文 — fallback EN": "zhs",
+    "繁體中文 — fallback EN": "zht",
 }
 
 
@@ -42,12 +42,20 @@ def show_result() -> None:
     st.download_button("Scarica PDF", data=result["pdf"], file_name=result["filename"], mime="application/pdf", key="download_pdf")
 
 
+def clear_list() -> None:
+    st.session_state["lista_text"] = ""
+
+
 with st.sidebar:
     st.header("Impostazioni")
     title = st.text_input("Titolo PDF", value="Lista Magic")
-    lang_label = st.selectbox("Lingua preferita", list(LANGUAGES.keys()), index=0)
+    lang_label = st.selectbox(
+        "Lingua preferita",
+        list(LANGUAGES.keys()),
+        index=0,
+        help="Cerca le immagini HD in questa lingua; se non le trova o sono di qualità bassa, usa l’inglese come fallback.",
+    )
     lang = LANGUAGES[lang_label]
-    english_only = st.checkbox("Full EN HD", value=False, help="Forza solo carte inglesi HD quando disponibili.")
     include_basics = st.checkbox("Includi terre base", value=False)
     basic_edition = "latest"
     if include_basics:
@@ -62,13 +70,19 @@ with st.sidebar:
     gap_mm = st.number_input("Spazio tra carte (mm)", min_value=0.0, max_value=10.0, value=0.0, step=0.1, help="0 = bordi consecutivi; aumenta per aggiungere spazio bianco tra le carte.")
     st.caption("La cache locale riduce le chiamate a Scryfall fra un job e l’altro.")
 
+label_col, trash_col = st.columns([10, 1])
+with label_col:
+    st.markdown("**Lista carte**")
+with trash_col:
+    st.button("🗑️", key="clear_list", help="Svuota tutta la lista", on_click=clear_list)
+
 lista = st.text_area(
     "Lista carte",
+    key="lista_text",
     height=320,
+    label_visibility="collapsed",
     placeholder="1 Sol Ring\n2 Island\n1 Disciple of Freyalise // Garden of Freyalise\n1 Gaea's Cradle (USG) 321",
 )
-
-show_result()
 
 if st.button("Genera PDF", type="primary", disabled=not lista.strip()):
     entries, skipped = core.parse_list(lista)
@@ -87,7 +101,6 @@ if st.button("Genera PDF", type="primary", disabled=not lista.strip()):
             workdir=Path(".cache/card_sheets"),
             title=title or "Lista Magic",
             include_basics=include_basics,
-            english_only=english_only,
             raw=raw,
             lang=lang,
             basic_edition=basic_edition,
@@ -100,3 +113,5 @@ if st.button("Genera PDF", type="primary", disabled=not lista.strip()):
     except Exception as exc:
         st.error(f"Errore durante la generazione: {exc}")
         st.stop()
+
+show_result()
